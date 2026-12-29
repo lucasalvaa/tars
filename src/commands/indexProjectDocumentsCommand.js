@@ -1,5 +1,5 @@
 const vscode = require("vscode");
-const { DirectoryLoader } = require("langchain/document_loaders/fs/directory");
+const { DirectoryLoader } = require("@langchain/classic/document_loaders/fs/directory");
 const { PDFLoader } = require("@langchain/community/document_loaders/fs/pdf");
 const { RecursiveCharacterTextSplitter } = require("@langchain/textsplitters");
 const path = require("path");
