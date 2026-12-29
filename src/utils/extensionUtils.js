@@ -69,26 +69,23 @@ function distributeExplanationAcrossLines(explanation, numberOfLines) {
  * @param {vscode.TextDocument} document - The current document.
  * @param {*} element - The element containing `text` and `description`.
  * @param {number} elementIndex - Index of the element, used to alternate decoration color.
- * @param {string} matchText - The code snippet text to locate in the document.
+ * @param {{start: number, end: number}[]} matchRanges - Source offsets for the matched snippet.
  */
-function decorateExplanation(editor, document, element, elementIndex, matchText) {
-    const matchIndices = findLooseMatchIndex(document.getText(), matchText);
-
-    if (matchIndices.length === 0) {
-        console.warn("⚠️ Match not found for matchText:");
-        console.warn(matchText);
+function decorateExplanation(editor, document, element, elementIndex, matchRanges) {
+    if (matchRanges.length === 0) {
         return [];
     }
 
     const explanation = element["description"];
     const allDecorations = [];
 
-    for (const startIndex of matchIndices) {
+    for (const matchRange of matchRanges) {
+        const startIndex = matchRange.start;
         //if the line has already been decorated skip the iteration
         if (decoratedIndexes.includes(startIndex)) {
             continue;
         }
-        const endIndex = startIndex + matchText.length;
+        const endIndex = matchRange.end;
         const startPosition = document.positionAt(startIndex);
         const endPosition = document.positionAt(endIndex);
         const range = new vscode.Range(startPosition, endPosition);
@@ -140,61 +137,6 @@ function decorateExplanation(editor, document, element, elementIndex, matchText)
     }
 
     return allDecorations;
-}
-
-function normalizeChar(c) {
-    // Rende uniformi spazi, tab e newline
-    if (c === ' ' || c === '\t' || c === '\n' || c === '\r') {
-        return ' ';
-    }
-    return c;
-}
-
-function compressWhitespace(str) {
-    // Converte ogni sequenza di spazi/tab/newline in un singolo spazio
-    return str
-        .split('')
-        .map(normalizeChar)
-        .join('')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-function findLooseMatchIndex(documentText, matchText) {
-    const target = compressWhitespace(matchText);
-    const normalizedDoc = compressWhitespace(documentText);
-    const indices = [];
-
-    let searchStart = 0;
-
-    while (searchStart < normalizedDoc.length) {
-        const semanticIndex = normalizedDoc.indexOf(target, searchStart);
-        if (semanticIndex === -1) break;
-
-        // Trova la posizione originale nel documentText corrispondente a semanticIndex
-        let docIndex = 0;
-        let normIndex = 0;
-
-        while (docIndex < documentText.length && normIndex < semanticIndex) {
-            const normChar = normalizeChar(documentText[docIndex]);
-            if (normChar === ' ') {
-                while (docIndex < documentText.length && normalizeChar(documentText[docIndex]) === ' ') {
-                    docIndex++;
-                }
-                normIndex++;
-            } else {
-                docIndex++;
-                normIndex++;
-            }
-        }
-
-        indices.push(docIndex);
-
-        // Sposta la ricerca più avanti per trovare il prossimo match
-        searchStart = semanticIndex + target.length;
-    }
-
-    return indices;
 }
 
 let extensionState = {

@@ -1,6 +1,6 @@
-const { LLMType } = require("../agent/agentState.js")
 const vscode = require('vscode');
 const { agent } = require("../agent/agent");
+const { getSavedConfiguration } = require("../agent/configuration");
 const { findConstructs, extractImportedConstructs } = require("../utils/constructsRetriever")
 const { getCachedExplanation, storeExplanation } = require("../utils/cache.js")
 const {
@@ -12,7 +12,7 @@ const { runTomQuiz } = require("./tomCommand.js")
 const { configureTars } = require("./configureTarsCommand.js")
 const { toggleDecorations } = require("./toggleDecorationsCommand.js")
 const { retrieve } = require("../vectorDB/vectorRetriever")
-const path = require("path")
+const { findLooseMatches } = require("../utils/textMatcher")
 
 /**
  * Analyzes the active code editor and generates contextual explanations for 
@@ -31,15 +31,15 @@ async function explainCodeCommand(context) {
 	toggleDecorations(context)
 
 	// Retrieve tars configuration (LLM Name and APIs)
-	let config = context.globalState.get('tarsConfiguration');
+	let config = await getSavedConfiguration(context);
 	if (!config) {
-		await configureTars(context);
-		config = context.globalState.get('tarsConfiguration');
+		const configured = await configureTars(context);
+		if (!configured) return;
+		config = await getSavedConfiguration(context);
 	}
-	
-	const llmName = config.llmName;
-	const llmType = config.llmType;
-	const llmAPI = config.apiKey;
+	if (!config) {
+		throw new Error("TARS configuration was not saved.");
+	}
 
 	// Retrieve user profile (Theory Of Mind stuff)
 	let userMind = context.globalState.get('userMind');
@@ -61,6 +61,7 @@ async function explainCodeCommand(context) {
 	const selection = editor.selection;
 	const hasSelection = selection && !selection.isEmpty;
 	const constructs = await findConstructs(document); // use vsCode parser
+	const documentText = document.getText();
 	let targets;
 
 	// consider only the highlighted code if any
@@ -77,8 +78,11 @@ async function explainCodeCommand(context) {
 		);
 
 		targets = isConstructBased ? constructs : [{
-			sourceCode: document.getText(),
-			range: new vscode.Range(0, 0, document.lineCount, 0)
+			sourceCode: documentText,
+			range: new vscode.Range(
+				document.positionAt(0),
+				document.positionAt(documentText.length)
+			)
 		}];
 	}
 
@@ -102,17 +106,20 @@ async function explainCodeCommand(context) {
 			let agentResponse;
 			try {
 				agentResponse = await agentInstance.invoke({
-					modelName: llmName,
+					modelName: config.model,
+					llmProvider: config.provider,
 					inputCode: construct.sourceCode,
-					llmType: llmType === "api" ? LLMType.OPENAI : LLMType.OLLAMA,
 					maxAttempts: 3,
 					userProfile: userMindString,
-					llmAPI: llmAPI,
+					llmAPI: config.apiKey,
 					importedConstructs: importedConstructs,
 					documentationContext: contentString
 				});
 			} catch (error) {
-				console.error("Error during agent invocation:", error);
+				await vscode.window.showErrorMessage(
+					`TARS could not run the ${config.provider} model. Check the model settings and try again.`
+				);
+				throw error;
 			}
 			outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
 			storeExplanation(construct.sourceCode + userMindString, outputList);
@@ -123,10 +130,12 @@ async function explainCodeCommand(context) {
 		for (const element of outputList) {
 			elementIndex += 1;
 			const matchText = element["text"];
-			const rawText = document.getText(construct.range).replace(/\s+/g, ' ').trim();
-			const matchClean = matchText.replace(/\s+/g, ' ').trim();
+			const matchRanges = findLooseMatches(documentText, matchText, {
+				start: document.offsetAt(construct.range.start),
+				end: document.offsetAt(construct.range.end)
+			});
 
-			if (rawText.includes(matchClean)) {
+			if (matchRanges.length > 0) {
 				// "No exp" is the response that the LLM gives if it has no a meaningful explanation for the input code.
 				// in that case we must not show the explanation
 				if (element["description"] === "No exp") {
@@ -134,7 +143,13 @@ async function explainCodeCommand(context) {
 				}
 				// The decorations returned by decorateExplanation are applied and stored in the shared extension state.
 				// This enables toggling, clearing, or reapplying.
-				extensionState.decorations.push(...decorateExplanation(editor, document, element, elementIndex, matchText));
+				extensionState.decorations.push(...decorateExplanation(
+					editor,
+					document,
+					element,
+					elementIndex,
+					matchRanges
+				));
 				extensionState.decorationsVisible = true;
 			}
 			else {
