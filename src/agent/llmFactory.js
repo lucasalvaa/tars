@@ -1,80 +1,32 @@
-// const vscode = require('vscode');
 const { ChatOpenAI } = require("@langchain/openai");
-const { LLMType } = require("./agentState");
-// const { ChatOllama } = require("@langchain/ollama");
+const { ChatAnthropic } = require("@langchain/anthropic");
+const { ChatGoogle } = require("@langchain/google/node");
+const { ChatOllama } = require("@langchain/ollama");
 
-const LLMFactory = {
-    createLLM: async function (llmType, modelName, apiKey) {
-        switch (llmType) {
-            // case LLMType.OLLAMA:
-            //     return await initializeOllamaModel(modelName);
+const TEMPERATURE = 0.1;
+const MAX_TOKENS = 10000;
+const MAX_RETRIES = 5;
 
-            case LLMType.OPENAI:
-                return new ChatOpenAI({
-                    apiKey: apiKey,
-                    model: modelName,
-                    temperature: 0,
-                    maxTokens: 10000,
-                    maxRetries: 5
-                });
-
-            case LLMType.DEEPSEEK:
-                return new ChatOpenAI({
-                    apiKey: apiKey,
-                    model: modelName,
-                    temperature: 0,
-                    maxTokens: 1000,
-                    maxRetries: 5
-                });
-
-            default:
-                throw new Error("No valid LLM type provided.");
-        }
-    }
+const factories = {
+    openai: ({ model, apiKey, maxTokens = MAX_TOKENS }) =>
+        new ChatOpenAI({ model, apiKey, temperature: TEMPERATURE, maxTokens, maxRetries: MAX_RETRIES }),
+    anthropic: ({ model, apiKey, maxTokens = MAX_TOKENS }) =>
+        new ChatAnthropic({ model, apiKey, temperature: TEMPERATURE, maxTokens, maxRetries: MAX_RETRIES }),
+    google: ({ model, apiKey, maxTokens = MAX_TOKENS }) =>
+        new ChatGoogle({ model, apiKey, temperature: TEMPERATURE, maxOutputTokens: maxTokens, maxRetries: MAX_RETRIES }),
+    ollama: ({ model }) =>
+        new ChatOllama({ model, temperature: TEMPERATURE, maxRetries: MAX_RETRIES }),
 };
 
-module.exports = { LLMFactory };
-
-/*
-async function initializeOllamaModel(modelName) {
-    try {
-        // 1. Verifica se Ollama è attivo
-        const pingResponse = await fetch('http://localhost:11434');
-        if (!pingResponse.ok) {
-            vscode.window.showErrorMessage("Ollama is not running on http://localhost:11434");
-            return null;
-        }
-
-        // 2. Ottieni la lista dei modelli
-        const tagsRes = await fetch('http://localhost:11434/api/tags');
-        const tagsJson = await tagsRes.json();
-        const availableModels = tagsJson.models.map((m) => m.name);
-
-        if (!availableModels.includes(modelName)) {
-            vscode.window.showInformationMessage(`Pulling Ollama model: ${modelName}\n It may require some time.`);
-            const pullRes = await fetch('http://localhost:11434/api/pull', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: modelName })
-            });
-
-            if (!pullRes.ok) {
-                console.log("ERRORE QUANDO PULLO KING")
-                throw new Error("Errore durante il download del modello.");
-            }
-
-            vscode.window.showInformationMessage(`Model "${modelName}" successfully downloaded.`);
-        }
-
-        return new ChatOllama({
-            baseUrl: "http://localhost:11434",
-            model: modelName,
-            temperature: 0
-        });
-
-    } catch (err) {
-        vscode.window.showErrorMessage("Errore con Ollama: " + err.message);
-        return null;
+/**
+ * @param {{ provider: "openai"|"anthropic"|"google"|"ollama", model: string, apiKey?: string, maxTokens?: number }} config
+ */
+function createChatModel(config) {
+    const factory = factories[config.provider];
+    if (!factory) {
+        throw new Error(`Provider non supportato: ${config.provider}`);
     }
+    return factory(config);
 }
-*/
+
+module.exports = { createChatModel };

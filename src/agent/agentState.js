@@ -11,18 +11,10 @@ const agentState = Annotation.Root({
     syntaxCheckMessage: Annotation(),
     critique: Annotation(),
     modelName: Annotation(),
-    llmType: Annotation(),
+    llmProvider: Annotation(),
     maxAttempts: Annotation(),
     currentAttemptNumber: Annotation(),
     llmAPI: Annotation()
 });
 
-class LLMType {
-    static OPENAI = "OpenAIModel";
-    static HUGGINGFACE = "HuggingFaceModel";
-    static OLLAMA = "OllamaModel";
-    static DEEPSEEK = "DeepSeek";
-}
-
-
-module.exports = { agentState, LLMType }
+module.exports = { agentState }

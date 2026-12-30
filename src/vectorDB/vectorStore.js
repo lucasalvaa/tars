@@ -1,4 +1,4 @@
-const { MemoryVectorStore } = require("langchain/vectorstores/memory");
+const { MemoryVectorStore } = require("@langchain/classic/vectorstores/memory");
 const { embeddings } = require("./embeddingsModel.js");
 
 

@@ -1,14 +1,13 @@
 const { END, START } = require("@langchain/langgraph");
 const { StateGraph } = require("@langchain/langgraph");
 const { ChatPromptTemplate } = require("@langchain/core/prompts");
-const { LLMFactory } = require("./llmFactory");
+const { createChatModel } = require("./llmFactory");
 const { PLANNING_SYSTEM_PROMPT, CRITIQUE_SYSTEM_PROMPT } = require("./agentUtils.js");
 const { doubleBraces, cleanLLMAnswer, extractUsedConstructs } = require("./agentUtils.js")
 const { agentState } = require("./agentState.js")
 const { logger } = require("../utils/logger")
 const vscode = require('vscode');
 const { z } = require('zod')
-const { ChatOpenAI } = require("@langchain/openai");
 
 async function planner(state) {
     const schema = z.object({
@@ -20,15 +19,15 @@ async function planner(state) {
         ).describe("A list of code snippets with their descriptions")
     }).describe("An object containing a list of results");
 
-    let llm = new ChatOpenAI({
-        apiKey: state["llmAPI"],
+    let llm = createChatModel({
+        provider: state["llmProvider"],
         model: state["modelName"],
-        temperature: 0,
-        maxTokens: 10000,
-        maxRetries: 5
+        apiKey: state["llmAPI"]
     }).withStructuredOutput(schema, {
         strict: true,
     });
+
+    let prompt;
 
     // from all the imports, extract only the ones actually used in the code we are analyzing
     const importedConstructsCode = extractUsedConstructs(state["inputCode"], state["importedConstructs"])
@@ -52,15 +51,9 @@ async function planner(state) {
             ${doubleBraces(state["documentationContext"])}`;
         }
 
-        var prompt = ChatPromptTemplate.fromMessages([
-            [
-                "system",
-                PLANNING_SYSTEM_PROMPT
-            ],
-            [
-                "user",
-                userInput
-            ],
+        prompt = ChatPromptTemplate.fromMessages([
+            [ "system", PLANNING_SYSTEM_PROMPT ],
+            [ "user", userInput ],
         ]);
 
         state["currentAttemptNumber"] = 0;
@@ -70,7 +63,8 @@ async function planner(state) {
     else if (state["critique"] !== "OK") {
         logger.warn("agent", "critique found.")
         logger.warn("agent", `${state["critique"]}`)
-        var prompt = ChatPromptTemplate.fromMessages([
+
+        prompt = ChatPromptTemplate.fromMessages([
             [
                 "system",
                 PLANNING_SYSTEM_PROMPT
@@ -151,7 +145,11 @@ async function syntaxCheckNode(state) {
 }
 
 async function critiqueNode(state) {
-    let llm = await LLMFactory.createLLM(state["llmType"], state["modelName"], state["llmAPI"]);
+    const llm = createChatModel({
+        provider: state["llmProvider"],
+        model: state["modelName"],
+        apiKey: state["llmAPI"]
+    });
 
     const prompt = ChatPromptTemplate.fromMessages([
         [
